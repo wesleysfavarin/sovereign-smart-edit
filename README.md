@@ -2,7 +2,7 @@
 
 **Offline-first video editing for AI agents.** | Edição audiovisual local, gratuita e não destrutiva.
 
-Independent prototype v0.1.1 by Wesley S. Favarin. MIT integration code. No changes to SOVEREIGN Web One or its pending review. No mandatory paid API, account or watermark. Local processing needs FFmpeg and, optionally, a local speech model. Agent usage may still consume the agent provider's plan credits.
+Independent prototype v0.2.0 by Wesley S. Favarin. MIT integration code. No changes to SOVEREIGN Web One or its pending review. No mandatory paid API, account or watermark. Local processing needs FFmpeg and, optionally, a local speech model. Agent usage may still consume the agent provider's plan credits.
 
 ## Quick start / Instalação no Mac
 
@@ -10,7 +10,7 @@ Independent prototype v0.1.1 by Wesley S. Favarin. MIT integration code. No chan
 brew install ffmpeg python@3.12
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[mcp,speech]'
+python -m pip install -e '.[mcp,speech,overlay]'
 export SMARTEDIT_WORKSPACE="$HOME/SmartEditWorkspace"
 mkdir -p "$SMARTEDIT_WORKSPACE/brand"
 smartedit doctor
@@ -37,20 +37,43 @@ Without a model, silence analysis, manual interval cuts, audio treatment, overla
 
 ## Eight skills / Oito skills
 
-| Skill | Implementation in v0.1 |
+| Skill | Implementation in v0.2 |
 |---|---|
-| Speech Intelligence | Local faster-whisper adapter; SRT repeat/filler/retake candidates for review |
-| Smart Cut | FFmpeg silence detection, interval validation and precise trim/concat |
-| Cinematic Engine | Timed translucent text overlays and existing animated outro |
+| Speech Intelligence | Local faster-whisper adapter; SRT repeat/filler/retake candidates; verified autocut dry-run adapter |
+| Smart Cut | FFmpeg silence detection, interval validation and precise trim/concat; autocut and cutcli adapters |
+| Cinematic Engine | Timed translucent text overlays (Pillow or drawtext) and existing animated outro |
 | Audio Intelligence | Optional FFT denoise; single-pass loudness normalization |
 | Brand Identity | Private reusable assets and example configuration |
 | Subtitle Intelligence | Local SRT generation and timeline remapping |
 | Social Media Engine | 16:9, 9:16, 1:1 fit/pad; 720/1080 settings |
-| Export & Quality | H.264/AAC MP4, FFprobe metadata; non-overwrite checks |
+| Export & Quality | H.264/AAC MP4, FFprobe metadata; FCPXML handoff; non-overwrite checks |
+
+## Verified upstream integrations
+
+The four independent mirrors in [UPSTREAMS](docs/UPSTREAMS.md) are pinned by commit in `smartedit/upstreams.json`. Smart Edit detects what is installed locally; it never installs, downloads a model, launches an editor, or calls a remote API on its own. No third-party source is vendored here.
+
+| Provider | Verified locally | Unified tools |
+|---|---|---|
+| autocut | Real `--dry-run` with a supplied word-timings JSON, offline | `autocut_plan` |
+| SilenceCutter | Local `cutcli` build generated a real FCPXML without opening Final Cut | `silencecutter_plan` |
+| MakeMyClip | Real local MCP handshake, tools/list and read-only `timeline_show` under Node 24; not installed system-wide | `probe_integration` |
+| WeftCut | MCP stdio contract tested; upstream desktop app and CLI not installed | `probe_integration` |
+
+```bash
+smartedit integrations                 # local availability and pinned commits
+smartedit capabilities                 # eight-skill coverage map
+SMARTEDIT_AUTOCUT_SRC=~/path/autocut \
+  smartedit autocut-plan video.mp4 words.json --preset talk
+SMARTEDIT_SILENCECUTTER_BIN=~/path/cutcli \
+  smartedit silencecutter-plan video.mp4 edit.fcpxml --preset balanced
+SMARTEDIT_WEFTCUT_MCP='/absolute/path/weftcut mcp' smartedit probe weftcut
+```
+
+Environment overrides: `SMARTEDIT_AUTOCUT_SRC`, `SMARTEDIT_AUTOCUT_BIN`, `SMARTEDIT_SILENCECUTTER_BIN`, `SMARTEDIT_MAKEMYCLIP_MCP`, `SMARTEDIT_WEFTCUT_MCP`. Integrations are optional; local editing works without them.
 
 ## MCP integration
 
-This package implements seven tools via the official MCP Python SDK v1 adapter or the built-in legacy stdio fallback. The eight skills are workflow instructions, not eight separate servers. For clients that accept local stdio MCP, use the absolute installed executable and a dedicated workspace:
+This package implements twelve tools via the official MCP Python SDK v1 adapter or the built-in legacy stdio fallback: seven original local tools plus five integration tools (`integration_status`, `integration_capabilities`, `probe_integration`, `autocut_plan`, `silencecutter_plan`). The eight skills are workflow instructions, not eight separate servers. For clients that accept local stdio MCP, use the absolute installed executable and a dedicated workspace:
 
 ```json
 {
@@ -72,7 +95,7 @@ Use client-specific configuration (Claude Code / Codex / OpenCode may differ). P
 python -m unittest discover -s tests -v
 ```
 
-Tests exercise actual FFmpeg rendering and silence detection with synthetic video/audio, SRT timing, paths, and overwrite protection. See [validation](docs/VALIDATION.md). v0.1 does not offer fully automatic semantic editing, AI 3D animation, automatic camera tracking, translation, a desktop GUI or production review approval. The local speech adapter and MCP host compatibility require further runtime verification. The built-in legacy stdio handshake, tool listing and doctor call passed subprocess tests. The official SDK could not be installed in the test environment.
+Tests exercise actual FFmpeg rendering and silence detection with synthetic video/audio, SRT timing, paths, overwrite protection, the Pillow overlay fallback, the autocut dry-run adapter, a cutcli contract stub, manifest pinning and a fake local MCP stdio handshake. See [validation](docs/VALIDATION.md). v0.2 does not offer fully automatic semantic editing, AI 3D animation, automatic camera tracking, translation, a desktop GUI or production review approval. The local speech adapter and MCP host compatibility require further runtime verification. The official MCP SDK adapter was verified in a separate temporary venv and remains optional; the built-in stdio path is covered without it.
 
 ## License & privacy
 
@@ -80,4 +103,4 @@ MIT covers this original integration code, not FFmpeg, Whisper weights, other de
 
 ## Independent source backups
 
-See [upstream mirrors and publication](docs/UPSTREAMS.md). Run `python3 scripts/publish.py` to inspect the no-write plan. The four external integrations are planned, not installed or tested.
+See [upstream mirrors and publication](docs/UPSTREAMS.md). Run `python3 scripts/publish.py` to inspect the no-write plan. The four external integrations are independently mirrored, pinned and locally detected; full editing through MakeMyClip and WeftCut still requires their own local apps/runtimes.

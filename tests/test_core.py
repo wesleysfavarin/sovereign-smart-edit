@@ -30,6 +30,10 @@ class CoreTests(unittest.TestCase):
         cuts=core.silence_ranges('input.mp4'); self.assertTrue(cuts); self.assertAlmostEqual(cuts[0][0],1.18,delta=.15)
         r=core.render('input.mp4','out.mp4',keep=[[0,1],[3,4]],title='Teste: edição',github='GitHub 100%',github_at=.6,normalize=True)
         self.assertTrue(r['video'] and r['audio']); self.assertEqual((r['width'],r['height']),(1280,720)); self.assertAlmostEqual(r['duration'],2,delta=.25)
+        self.assertIn(r['overlay_renderer'],('pillow','drawtext')); self.assertEqual(r['warnings'],[])
+        with patch.object(core,'overlay_renderer',return_value='none'):
+            skipped=core.render('input.mp4','no-overlay.mp4',keep=[[0,1]],title='Sem renderizador')
+        self.assertIsNone(skipped['overlay_renderer']); self.assertTrue(skipped['warnings'])
         r=core.render('input.mp4','vertical.mp4',keep=[[0,1]],aspect='9:16',outro='out.mp4',normalize=False)
         self.assertEqual((r['width'],r['height']),(720,1280)); self.assertAlmostEqual(r['duration'],3,delta=.25)
 if __name__=='__main__': unittest.main()

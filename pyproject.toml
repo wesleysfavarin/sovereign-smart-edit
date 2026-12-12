@@ -3,15 +3,20 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "sovereign-smart-edit"
-version = "0.1.1"
+version = "0.2.0"
 description = "Offline-first, non-destructive video editing for AI agents"
 requires-python = ">=3.10"
 dependencies = []
+# Text overlays use Pillow when the local FFmpeg lacks drawtext.
+# The core still renders without it and reports a warning.
 [project.optional-dependencies]
 mcp = ["mcp>=1.12,<2"]
 speech = ["faster-whisper>=1.1,<2"]
+overlay = ["pillow>=10"]
 [project.scripts]
 smartedit = "smartedit.cli:main"
 smartedit-mcp = "smartedit.mcp_stdio:main"
 [tool.setuptools.packages.find]
 include = ["smartedit*"]
+[tool.setuptools.package-data]
+smartedit = ["upstreams.json"]

@@ -30,9 +30,23 @@ def probe(p):
 
 def inspect(source): return probe(path(source))
 
+def overlay_renderer():
+    from importlib.util import find_spec
+    try:
+        if find_spec('PIL'): return 'pillow'
+    except (ImportError,ValueError): pass
+    try:
+        out,_=run(['ffmpeg','-hide_banner','-filters'])
+        if any(re.match(r'^\s*\S+\s+drawtext\s',line) for line in out.splitlines()): return 'drawtext'
+    except Exception: pass
+    return 'none'
+
 def doctor():
     from importlib.util import find_spec
-    return {'ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe')),'whisper':bool(find_spec('faster_whisper')),'workspace':str(workspace()),'offline_render':True}
+    from . import integrations
+    try: integrations_now={u['id']:bool(integrations._command(u)[0]) for u in integrations._load()}
+    except Exception: integrations_now={}
+    return {'ffmpeg':bool(shutil.which('ffmpeg')),'ffprobe':bool(shutil.which('ffprobe')),'whisper':bool(find_spec('faster_whisper')),'overlay':overlay_renderer(),'integrations':integrations_now,'workspace':str(workspace()),'offline_render':True}
 
 def normalize_ranges(ranges,duration):
     if not math.isfinite(duration) or duration<=0: raise ValueError('Invalid duration')
@@ -134,6 +148,41 @@ def write_subtitles(subtitle,output,keep):
     with dst.open('x',encoding='utf-8') as f: f.write(srt_text(remap_subtitles(subtitle,keep)))
     return {'output':str(dst)}
 
+def _overlay_png(text,width,font_size,destination):
+    from PIL import Image, ImageDraw, ImageFont
+    font=None
+    for candidate in ('/System/Library/Fonts/Supplemental/Arial Unicode.ttf','/System/Library/Fonts/Supplemental/Arial.ttf','/System/Library/Fonts/Helvetica.ttc','/System/Library/Fonts/SFNS.ttf','DejaVuSans.ttf'):
+        try:
+            font=ImageFont.truetype(candidate,font_size); break
+        except (OSError,ValueError): continue
+    if font is None:
+        try: font=ImageFont.load_default(size=font_size)
+        except TypeError: font=ImageFont.load_default()
+    probe=Image.new('RGBA',(8,8),(0,0,0,0)); measure=ImageDraw.Draw(probe)
+    max_width=int(width*.86); words=text.split(); lines=[]; current=''
+    for word in words:
+        candidate=(current+' '+word).strip()
+        if current and measure.textlength(candidate,font=font)>max_width:
+            lines.append(current); current=word
+        else: current=candidate
+    if current: lines.append(current)
+    if not lines: lines=[text]
+    if len(lines)>4:
+        rest=' '.join(lines[3:])
+        while rest and measure.textlength(rest+'…',font=font)>max_width: rest=rest[:-1]
+        lines=lines[:3]+[(rest or text[:1])+'…']
+    line_height=int(font_size*1.32); pad_x=max(12,font_size//2); pad_y=max(8,font_size//3)
+    text_width=max(1,int(max(measure.textlength(line,font=font) for line in lines)))
+    image_width=max(int(width*.42),min(width-2*pad_x,text_width+2*pad_x))
+    image_height=line_height*len(lines)+2*pad_y
+    image=Image.new('RGBA',(image_width,image_height),(0,0,0,0)); draw=ImageDraw.Draw(image)
+    draw.rounded_rectangle([0,0,image_width-1,image_height-1],radius=max(8,font_size//2),fill=(7,17,31,194))
+    for i,line in enumerate(lines):
+        x=(image_width-draw.textlength(line,font=font))/2
+        draw.text((x,pad_y+i*line_height),line,font=font,fill=(255,255,255,255))
+    image.save(destination,'PNG')
+    return destination
+
 def render(source,output,keep=None,aspect='16:9',resolution=720,title='',github='',github_at=30.,outro=None,denoise=False,normalize=True,subtitle=None):
     src=path(source); dst=path(output,output=True); m=probe(src)
     if dst.suffix.lower()!='.mp4': raise ValueError('Output must be MP4')
@@ -145,7 +194,12 @@ def render(source,output,keep=None,aspect='16:9',resolution=720,title='',github=
     if not math.isfinite(github_at) or github_at<0: raise ValueError('Invalid overlay time')
     w,h=(int(resolution*16/9)//2*2,resolution) if aspect=='16:9' else (resolution,int(resolution*16/9)//2*2) if aspect=='9:16' else (resolution,resolution)
     fit=f'scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,format=yuv420p'
-    duration=sum(b-a for a,b in keep)
+    duration=sum(b-a for a,b in keep); warnings=[]
+    overlays=[(name,txt.strip(),start,end) for name,txt,start,end in [('title',title,0.,min(5,duration)),('github',github,github_at,min(github_at+6,duration))] if txt.strip() and end>start]
+    renderer=overlay_renderer() if overlays else 'none'
+    if overlays and renderer=='none':
+        warnings.append('Text overlays were skipped: install pillow (pip install -e ".[overlay]") or use an FFmpeg build with drawtext.')
+        overlays=[]
     with tempfile.TemporaryDirectory(prefix='smartedit-') as td:
         temp=Path(td); cmd=['ffmpeg','-nostdin','-hide_banner','-v','error','-protocol_whitelist','file,pipe','-i',str(src)]; filters=[]; parts=[]
         for i,(a,b) in enumerate(keep):
@@ -156,17 +210,34 @@ def render(source,output,keep=None,aspect='16:9',resolution=720,title='',github=
         vf=[]; af=[]
         if denoise: af.append('afftdn=nf=-25')
         if normalize: af.append('loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000')
-        for name,txt,start,end in [('title',title,0,min(5,duration)),('github',github,github_at,min(github_at+6,duration))]:
-            if txt and end>start:
-                (temp/f'{name}.txt').write_text(txt,encoding='utf-8'); size=max(24,w//36)
-                vf.append(f"drawtext=textfile={name}.txt:expansion=none:fontcolor=white:fontsize={size}:box=1:boxcolor=0x07111f@0.76:boxborderw=18:x=(w-tw)/2:y=h*0.09:enable='between(t,{start},{end})'")
-        filters.append('[vbase]'+(','.join(vf) if vf else 'null')+'[vmain]'); filters.append('[abase]'+(','.join(af) if af else 'anull')+'[amain]')
-        v,a='vmain','amain'
+        next_input=1
+        outro_index=None
         if outro:
             op=path(outro); om=probe(op)
             if not om['video']: raise ValueError('Outro must be a video')
-            cmd+=['-protocol_whitelist','file,pipe','-i',str(op)]; filters.append(f'[1:v]{fit},setpts=PTS-STARTPTS[vout]')
-            oa='[1:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS' if om['audio'] else f'anullsrc=r=48000:cl=stereo,atrim=duration={om["duration"]}'
+            outro_index=next_input; next_input+=1
+            cmd+=['-protocol_whitelist','file,pipe','-i',str(op)]
+        image_inputs=[]
+        if renderer=='pillow':
+            for i,(name,txt,start,end) in enumerate(overlays):
+                png=_overlay_png(txt,w,max(24,w//36),temp/f'{name}.png')
+                cmd+=['-loop','1','-framerate','30','-i',str(png)]
+                image_inputs.append((f'ovl{i}',next_input,start,end)); next_input+=1
+        elif renderer=='drawtext':
+            for name,txt,start,end in overlays:
+                (temp/f'{name}.txt').write_text(txt,encoding='utf-8'); size=max(24,w//36)
+                vf.append(f"drawtext=textfile={name}.txt:expansion=none:fontcolor=white:fontsize={size}:box=1:boxcolor=0x07111f@0.76:boxborderw=18:x=(w-tw)/2:y=h*0.09:enable='between(t,{start},{end})'")
+        current='vbase'
+        for label,index,start,end in image_inputs:
+            filters.append(f'[{index}:v]format=rgba[{label}]')
+            filters.append(f'[{current}][{label}]overlay=x=(W-w)/2:y=H*0.09:shortest=1:enable=\'between(t,{start},{end})\'[v{label}]')
+            current=f'v{label}'
+        filters.append(f'[{current}]'+(','.join(vf) if vf else 'null')+'[vmain]'); filters.append('[abase]'+(','.join(af) if af else 'anull')+'[amain]')
+        v,a='vmain','amain'
+        if outro is not None and outro_index is not None:
+            om=probe(path(outro))
+            filters.append(f'[{outro_index}:v]{fit},setpts=PTS-STARTPTS[vout]')
+            oa=f'[{outro_index}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS' if om['audio'] else f'anullsrc=r=48000:cl=stereo,atrim=duration={om["duration"]}'
             filters.append(f'{oa}[aout]'); filters.append('[vmain][amain][vout][aout]concat=n=2:v=1:a=1[vfinal][afinal]'); v,a='vfinal','afinal'
         stage=temp/'render.mp4'
         cmd+=['-filter_complex_threads','2','-filter_complex',';'.join(filters),'-map',f'[{v}]','-map',f'[{a}]','-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','160k','-movflags','+faststart','-n',str(stage)]
@@ -175,6 +246,8 @@ def render(source,output,keep=None,aspect='16:9',resolution=720,title='',github=
         # Exclusive creation, including concurrent callers.
         with dst.open('xb') as f, stage.open('rb') as srcf: shutil.copyfileobj(srcf,f)
     result['output']=str(dst); result['kept_seconds']=duration
+    result['overlay_renderer']=renderer if overlays else None
+    result['warnings']=warnings
     if subtitle:
         result['subtitle_segments']=remap_subtitles(subtitle,keep)
     return result
