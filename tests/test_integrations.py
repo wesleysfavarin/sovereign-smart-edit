@@ -116,6 +116,33 @@ for line in sys.stdin:
         with self.assertRaises(ValueError):
             integrations.probe_integration('autocut')
 
+    def test_probe_keeps_stdin_open_for_delayed_tools(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fake = write_script(temp, 'delayed_mcp.py', """
+import json, sys, threading, time
+def delayed(message):
+    time.sleep(.3)
+    print(json.dumps({'jsonrpc':'2.0','id':message['id'],'result':{'tools':[
+        {'name':'weftcut_status','description':'status'},
+        {'name':'launch_weftcut','description':'launch'}]}}), flush=True)
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    message = json.loads(line)
+    if message.get('method') == 'initialize':
+        print(json.dumps({'jsonrpc':'2.0','id':message['id'],'result':{
+            'protocolVersion':'2025-06-18','capabilities':{'tools':{}},
+            'serverInfo':{'name':'delayed','version':'1.0'}}}), flush=True)
+    elif message.get('method') == 'tools/list':
+        threading.Thread(target=delayed, args=(message,), daemon=True).start()
+""")
+            with isolated_env(SMARTEDIT_WEFTCUT_MCP=f'{sys.executable} {fake}'):
+                result = integrations.probe_integration('weftcut', timeout=5)
+            self.assertEqual(result['server']['name'], 'delayed')
+            self.assertEqual([tool['name'] for tool in result['tools']],
+                             ['weftcut_status', 'launch_weftcut'])
+
     def test_probe_reports_missing_command(self):
         with isolated_env():
             with self.assertRaises(RuntimeError):

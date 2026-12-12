@@ -57,7 +57,7 @@ The four independent mirrors in [UPSTREAMS](docs/UPSTREAMS.md) are pinned by com
 | autocut | Real `--dry-run` with a supplied word-timings JSON, offline | `autocut_plan` |
 | SilenceCutter | Local `cutcli` build generated a real FCPXML without opening Final Cut | `silencecutter_plan` |
 | MakeMyClip | Real local MCP handshake, tools/list and read-only `timeline_show` under Node 24; not installed system-wide | `probe_integration` |
-| WeftCut | MCP stdio contract tested; upstream desktop app and CLI not installed | `probe_integration` |
+| WeftCut | Real local MCP handshake and down-state tools from a locally built `weftcut`; app not installed, so no project edits | `probe_integration` |
 
 ```bash
 smartedit integrations                 # local availability and pinned commits
@@ -95,7 +95,7 @@ Use client-specific configuration (Claude Code / Codex / OpenCode may differ). P
 python -m unittest discover -s tests -v
 ```
 
-Tests exercise actual FFmpeg rendering and silence detection with synthetic video/audio, SRT timing, paths, overwrite protection, the Pillow overlay fallback, the autocut dry-run adapter, a cutcli contract stub, manifest pinning and a fake local MCP stdio handshake. See [validation](docs/VALIDATION.md). v0.2 does not offer fully automatic semantic editing, AI 3D animation, automatic camera tracking, translation, a desktop GUI or production review approval. The local speech adapter and MCP host compatibility require further runtime verification. The official MCP SDK adapter was verified in a separate temporary venv and remains optional; the built-in stdio path is covered without it.
+Tests exercise actual FFmpeg rendering and silence detection with synthetic video/audio, SRT timing, paths, overwrite protection, the Pillow overlay fallback, the autocut dry-run adapter, a cutcli contract stub, manifest pinning and local MCP stdio probes, including a delayed-server regression. See [validation](docs/VALIDATION.md). v0.2 does not offer fully automatic semantic editing, AI 3D animation, automatic camera tracking, translation, a desktop GUI or production review approval. The local speech adapter and MCP host compatibility require further runtime verification. The official MCP SDK adapter was verified in a separate temporary venv and remains optional; the built-in stdio path is covered without it.
 
 ## License & privacy
 

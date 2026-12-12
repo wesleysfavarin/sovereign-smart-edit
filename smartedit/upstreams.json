@@ -74,8 +74,8 @@
       "command": ["weftcut", "mcp"],
       "version_args": ["--version"],
       "skills": ["cinematic-engine", "smart-cut", "audio-intelligence", "export-quality"],
-      "local_execution": "contract_tested_mcp",
-      "notes": "Requires the WeftCut desktop app and its weftcut CLI. Smart Edit only probes the local stdio handshake and tool list; it never starts the app or edits a project."
+      "local_execution": "verified_local_mcp_down",
+      "notes": "Built from the pinned source with Go 1.27.5. Without the app, the stdio shim answered initialize and tools/list with weftcut_status and launch_weftcut. Project editing and export require the WeftCut desktop app; Smart Edit never starts the app."
     }
   ]
 }

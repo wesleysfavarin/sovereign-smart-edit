@@ -9,11 +9,14 @@ from __future__ import annotations
 import json
 import math
 import os
+import queue
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from . import __version__, core
@@ -280,30 +283,88 @@ def probe_integration(provider: str, timeout: float = 15) -> dict:
     ]) + '\n'
     proc = subprocess.Popen(
         cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', **extra},
+        text=True, bufsize=1, env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', **extra},
     )
-    try:
-        stdout, stderr = proc.communicate(payload, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        proc.kill()
-        stdout, stderr = proc.communicate()
-        raise RuntimeError(f'{provider} MCP probe timed out after {timeout:.0f}s') from exc
+    streams: queue.Queue[str | None] = queue.Queue()
+    errors: queue.Queue[str | None] = queue.Queue()
+
+    def pump(stream, sink):
+        try:
+            for line in stream:
+                sink.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            sink.put(None)
+
+    for stream, sink in ((proc.stdout, streams), (proc.stderr, errors)):
+        threading.Thread(target=pump, args=(stream, sink), daemon=True).start()
+
     initialized = None
     tools = None
-    for line in (stdout or '').splitlines():
+    err_lines: list[str] = []
+    timed_out = False
+    try:
         try:
-            message = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(message, dict):
-            continue
-        if message.get('id') == 1 and 'result' in message:
-            initialized = message['result']
-        if message.get('id') == 2 and 'result' in message:
-            tools = message['result'].get('tools')
+            proc.stdin.write(payload)
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+        deadline = time.monotonic() + timeout
+        while initialized is None or tools is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            try:
+                line = streams.get(timeout=min(remaining, .25))
+            except queue.Empty:
+                if proc.poll() is not None:
+                    break
+                continue
+            if line is None:
+                break
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            if str(message.get('id')) == '1' and 'result' in message:
+                initialized = message['result']
+            if str(message.get('id')) == '2' and 'result' in message:
+                tools = message['result'].get('tools')
+        while True:
+            try:
+                line = errors.get_nowait()
+            except queue.Empty:
+                break
+            if line:
+                err_lines.append(line.rstrip())
+    finally:
+        try:
+            proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
     if initialized is None or tools is None:
-        detail = (stderr or stdout or '').strip()[-1200:]
-        raise RuntimeError(f'{provider} MCP handshake failed: {detail}')
+        detail = '\n'.join(err_lines).strip()[-1200:]
+        reason = 'timed out' if timed_out else 'failed'
+        raise RuntimeError(
+            f'{provider} MCP handshake {reason} after {timeout:.0f}s'
+            + (f': {detail}' if detail else '')
+        )
     return {
         'provider': provider,
         'pinned_commit': up['commit'],
