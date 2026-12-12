@@ -2,7 +2,7 @@
 
 **Offline-first video editing for AI agents.** | Edição audiovisual local, gratuita e não destrutiva.
 
-Independent prototype v0.1.0 by Wesley S. Favarin. MIT integration code. No changes to SOVEREIGN Web One or its pending review. No mandatory paid API, account or watermark. Local processing needs FFmpeg and, optionally, a local speech model. Agent usage may still consume the agent provider's plan credits.
+Independent prototype v0.1.1 by Wesley S. Favarin. MIT integration code. No changes to SOVEREIGN Web One or its pending review. No mandatory paid API, account or watermark. Local processing needs FFmpeg and, optionally, a local speech model. Agent usage may still consume the agent provider's plan credits.
 
 ## Quick start / Instalação no Mac
 
@@ -77,3 +77,7 @@ Tests exercise actual FFmpeg rendering and silence detection with synthetic vide
 ## License & privacy
 
 MIT covers this original integration code, not FFmpeg, Whisper weights, other dependencies or channel assets. Dependencies have their own licenses. The core is designed to run locally without calling external APIs; MCP clients may send tool inputs/results to their own providers. Never expose the local file tools through an unauthenticated remote server. Originals are preserved; review generated edits before publishing.
+
+## Independent source backups
+
+See [upstream mirrors and publication](docs/UPSTREAMS.md). Run `python3 scripts/publish.py` to inspect the no-write plan. The four external integrations are planned, not installed or tested.
