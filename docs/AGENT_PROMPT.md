@@ -1,0 +1,3 @@
+# Prompt / AI com o Pai
+
+Use SOVEREIGN Smart Edit. Inspect the local recording, generate a local Portuguese transcript if a model is available, and propose cuts for silence, repetitions and abandoned takes without removing any useful explanation or screen demo. Show original-time intervals with reasons. Preserve the source. Use the AI com o Pai V1 brand assets from my private workspace: short translucent introduction with the episode title, a GitHub star/contribution reminder at the relevant moment, and the existing animated outro. Normalize speech; denoise only if needed. Render an approved 16:9 MP4, retime captions, inspect output metadata and review playback. No paid APIs, public uploads or private asset commits. Clearly state what is unverified.
